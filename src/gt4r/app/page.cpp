@@ -1,6 +1,7 @@
 #include "gt4r/app/page.h"
 
 #include "gt4r/app/app.h"
+#include "gt4r/base/ui_text.h"
 
 #include "platform/file_window.h"
 #include "platform/ios_files.h"
@@ -17,6 +18,7 @@ using gt3r::UiRect;
 using Pointer = gt3r::PointerInput::Action;
 
 void page_header(App& app, gt3r::Ui& ui, std::string_view title, std::string_view hint, std::string_view back) {
+    if (back.empty()) back = ui.landscape() ? ui_text::text(ui_text::Key::NavBackShort) : ui_text::text(ui_text::Key::NavBack);
     if (ui.landscape()) {
         UiRect button;
         gt3r::menu_header(ui, title, hint, &button, back);
@@ -171,6 +173,7 @@ void PageRows::move(int d) {
 
 namespace {
 bool is_switch(const PageRow& r) {
+    if (r.is_switch) return r.options.size() == 2 && r.change;
     return r.options.size() == 2 && r.change &&
            ((r.options[0] == "Off" && r.options[1] == "On") ||
             (r.options[0] == "Disabled" && r.options[1] == "Enabled"));
@@ -181,11 +184,11 @@ void PageRows::choose(PageRow& r, bool more) {
     choosing_label_ = r.label;
     more_ = more;
     if (more) {
-        std::vector<std::string> options{r.other_hint.empty() ? "More" : r.other_hint};
+        std::vector<std::string> options{r.other_hint.empty() ? ui_text::str(ui_text::Key::PageMore) : r.other_hint};
         if (r.keys && r.clear) {
-            options.emplace_back("Clear controller");
-            options.emplace_back("Clear keyboard");
-        } else if (r.clear) options.emplace_back("Clear binding");
+            options.emplace_back(ui_text::str(ui_text::Key::PageClearController));
+            options.emplace_back(ui_text::str(ui_text::Key::PageClearKeyboard));
+        } else if (r.clear) options.emplace_back(ui_text::str(ui_text::Key::PageClearBinding));
         choices_.open(r.label, std::move(options));
     } else {
         choices_.open(r.label, r.options, int(r.current));
@@ -341,8 +344,8 @@ void PageRows::render(Ui& ui, const UiRect& area, bool focused, int pinned, UiRe
             else background.draw(ui, box, false, false, i);
             const auto ink = heading ? p.key : active ? p.ink : p.text;
             ui.label({box.x + 10, box.y, x - box.x - 14, box.h}, r.label, 15, ink);
-            ui.label({x, box.y, k - x - 5, box.h}, heading ? "Controller" : r.value, 15, ink);
-            ui.label({k + 5, box.y, end - k - 8, box.h}, heading ? "Keyboard" : *r.keys, 15, ink);
+            ui.label({x, box.y, k - x - 5, box.h}, heading ? ui_text::text(ui_text::Key::PageColController) : std::string_view(r.value), 15, ink);
+            ui.label({k + 5, box.y, end - k - 8, box.h}, heading ? ui_text::text(ui_text::Key::PageColKeyboard) : std::string_view(*r.keys), 15, ink);
             if (heading) continue;
             ui.fill(k, box.y + 5, 1, box.h - 10, p.line);
             if (active) ui.fill(keyboard_column ? k + 5 : x, box.bottom() - 3, (keyboard_column ? end - k : k - x) - 10, 2, p.edge);
@@ -375,8 +378,8 @@ std::string PageRows::hint() const {
     if (selected < 0 || selected >= int(rows.size())) return {};
     const PageRow& r = rows[size_t(selected)];
     std::string out;
-    if (r.keys) out = "{Left/Right} Device";
-    if (r.change) out = r.slide ? "{Left/Right} Adjust" : "{Left/Right} Change";
+    if (r.keys) out = ui_text::str(ui_text::Key::HintDevice);
+    if (r.change) out = ui_text::str(r.slide ? ui_text::Key::HintAdjust : ui_text::Key::HintChange);
     if (r.press && !r.press_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Cross} " + r.press_hint);
     if (r.other && !r.other_hint.empty()) out += (out.empty() ? "" : "  ") + ("{Square} " + r.other_hint);
     return out;

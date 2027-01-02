@@ -11,6 +11,7 @@
 #include "gt4r/app/car_icon.h"
 #include "gt4r/app/editor_popups.h"
 #include "gt4r/app/page.h"
+#include "gt4r/base/ui_text.h"
 #include "gt4r/menu/save_editor.h"
 #include "gt4r/menu/save_editor_prologue.h"
 #include "gt4r/save/campaign_files.h"
@@ -279,8 +280,8 @@ private:
                 l.label = g.readable ? (g.name.empty() ? "(no name)" : g.name) : "(does not read)";
                 l.campaign_id = g.campaign_id;
                 if (!l.campaign_id.empty()) l.label = g.campaign_name + "   /   " + l.label;
-                if (g.current) l.label += "   (current)";
-                if (g.readable && !prologue_) l.value = credits(g.money) + ", " + times(g.cars, "car", "cars");
+                if (g.current) l.label = ui_text::fmt(ui_text::Key::EditorCurrentTag, {{"name", l.label}});
+                if (g.readable && !prologue_) l.value = credits(g.money) + ", " + ui_text::plural(size_t(g.cars), ui_text::Key::CommonCountCarOne, ui_text::Key::CommonCountCarMany);
                 if (g.when) {
                     if (const std::tm* tm = std::localtime(&g.when)) {
                         char b[40];
@@ -307,18 +308,19 @@ private:
     }
 
     void render_list(Ui& ui) {
-        page_header(app_, ui, "Save editor", app_.disc() ? app_.disc()->info().description : std::string());
+        using K = ui_text::Key;
+        page_header(app_, ui, ui_text::text(K::EditorTitle), app_.disc() ? app_.disc()->info().description : std::string());
         const auto body = gt3r::menu_message(ui, gt3r::menu_body(ui), message_, bad_);
         slots_.draw(ui, body, int(list_.size()) + 2, [&](int i, UiRect r, bool selected, bool held) {
             if (i >= int(list_.size())) {
-                const char* action = i == int(list_.size()) ? "Open a memory card or game data file" : "Open a save folder";
+                const std::string_view action = ui_text::text(i == int(list_.size()) ? K::EditorOpenCardOrFile : K::EditorOpenSaveFolder);
                 gt3r::menu_row(ui, r, action, ">", selected, false, true, held);
                 return;
             }
             const auto& item = list_[size_t(i)];
             gt3r::menu_row(ui, r, item.label, item.value, selected, false, item.readable, held);
         });
-        ui.footer("{Up/Down} Select   {Cross} Open   {Triangle} Back");
+        ui.footer(ui_text::text(K::FooterSelectOpenBack));
     }
 
     void fail(std::string text) { message_ = std::move(text), bad_ = true; }
@@ -333,7 +335,7 @@ private:
         if (path.empty()) path.swap(dropped_);
         if (path.empty()) return;
         dropped_.clear();
-        if (editing() && edited_) return fail("Save or leave this save first.");
+        if (editing() && edited_) return fail(ui_text::str(ui_text::Key::EditorLeaveFirst));
         close();
         open_path(path);
     }
@@ -458,8 +460,11 @@ private:
     int tab_ = 0;
 
     std::vector<std::string> tabs() const {
-        if (prologue_) return {"Career", "Licenses"};
-        return {"Career", "Garage", "Licenses", "Events", "Missions", "Prizes", "Records", "Arcade"};
+        using K = ui_text::Key;
+        const auto T = [](K k) { return ui_text::str(k); };
+        if (prologue_) return {T(K::EditorTabCareer), T(K::EditorTabLicenses)};
+        return {T(K::EditorTabCareer), T(K::EditorTabGarage), T(K::EditorTabLicenses), T(K::EditorTabEvents),
+                T(K::EditorTabMissions), T(K::EditorTabPrizes), T(K::EditorTabRecords), T(K::EditorTabArcade)};
     }
     Page& page() { return stack_.back(); }
     void push(std::string title, std::function<void()> build) {
@@ -571,21 +576,23 @@ private:
     }
 
     void render_pages(Ui& ui) {
+        using K = ui_text::Key;
         rebuild();
         Page& p = page();
         const auto& header = ui.safe();
         save_button_ = {header.right() - 104, header.y, 104, ui.header_height()};
         UiRect back;
         const std::string identity = prologue_ ? title_ :
-            (campaign_ ? campaign_->manifest.name + "   /   " : "") + state().username + "    " + credits(state().money) + "    Day " + with_commas(editor_->days() + 1) +
-            "    " + times(state().garage_count(), "car", "cars");
-        const std::string heading = stack_.size() > 1 ? p.title : "Save editor";
+            (campaign_ ? campaign_->manifest.name + "   /   " : "") + state().username + "    " + credits(state().money) + "    " +
+            ui_text::fmt(K::EditorIdentityDay, {{"day", with_commas(editor_->days() + 1)}}) + "    " +
+            ui_text::plural(size_t(state().garage_count()), K::CommonCountCarOne, K::CommonCountCarMany);
+        const std::string heading = stack_.size() > 1 ? p.title : ui_text::str(K::EditorTitle);
         const Row* current = fields_.selected >= 0 && fields_.selected < int(rows_.size()) ? &rows_[size_t(fields_.selected)] : nullptr;
         const std::string& car = current && !current->car.empty() ? current->car : p.car;
         const bool icon = !car.empty() && header.w >= 680;
-        gt3r::menu_header(ui, heading, identity, &back, "Back", save_button_.x - (icon ? 76 : 0));
+        gt3r::menu_header(ui, heading, identity, &back, ui_text::text(K::NavBackShort), save_button_.x - (icon ? 76 : 0));
         app_.set_back_button(back);
-        gt3r::menu_button(ui, save_button_, edited_ ? "Save *" : "Save", false, edited_);
+        gt3r::menu_button(ui, save_button_, ui_text::text(edited_ ? K::ActionSaveDirty : K::ActionSave), false, edited_);
         const auto tabs_text = tabs();
         std::vector<const char*> names;
         for (const auto& name : tabs_text) names.push_back(name.c_str());
@@ -598,26 +605,28 @@ private:
         fields_.render(ui, body, !sections_.focused);
         p.sel = fields_.selected;
         p.top = fields_.scroll.first;
-        const std::string hint = sections_.focused ? "{Up/Down} Section   {Cross} Open" : fields_.hint();
+        const std::string hint = sections_.focused ? ui_text::str(K::FooterSectionNav) : fields_.hint();
         const bool to_sections = Ui::prompts_keyboard() && !sections_.focused && stack_.size() == 1;
-        const auto cycle = Ui::prompts_keyboard() ? "   {L1|Tab} Next section" : "   {L1} {R1} Section";
-        ui.footer(hint + cycle + "   {Start} Save" + (to_sections ? "   {Triangle|Escape} Sections" : "   {Triangle} Back"));
+        const std::string_view cycle = ui_text::text(Ui::prompts_keyboard() ? K::FooterNextSectionKey : K::FooterCycleSectionPad);
+        ui.footer(hint + std::string(cycle) + ui_text::str(K::FooterSave) + std::string(ui_text::text(to_sections ? K::FooterToSectionsKey : K::FooterBack)));
         fields_.overlay(ui);
     }
 
     // ---- Career --------------------------------------------------------------------------------------------------------
     void build_career() {
+        using K = ui_text::Key;
+        const auto T = [](K k) { return ui_text::str(k); };
         SaveEditor& e = *editor_;
         GameState& s = state();
-        link("Name", s.username, "Up to ten letters, as on the game's own name page.", [this] { text_.open("Name", state().username, SaveEditor::kNameLetters, [this](const std::string& v) {
+        link(T(K::EditorCareerName), s.username, T(K::EditorCareerNameHint), [this] { text_.open(ui_text::str(K::EditorCareerName), state().username, SaveEditor::kNameLetters, [this](const std::string& v) {
             if (v != state().username) editor_->set_name(v), changed();
         }); });
-        number("Credits", s.money, 0, std::max(SaveEditor::kMaxMoney, s.money), 100'000, [this](s64 v) { editor_->set_money(v); }, "Left and right change it by 100,000.", credits);
-        number("Day", e.days() + 1, 1, SaveEditor::kMaxDays + 1, 1, [this](s64 v) { editor_->set_days(int(v) - 1); },
-               "The used car lots and some presents go by it. Going back takes the days after it out of the diary.",
-               [](s64 v) { return "Day " + with_commas(v) + ", " + date_text(int(v) - 1); });
+        number(T(K::EditorCareerCredits), s.money, 0, std::max(SaveEditor::kMaxMoney, s.money), 100'000, [this](s64 v) { editor_->set_money(v); }, T(K::EditorCareerCreditsHint), credits);
+        number(T(K::EditorCareerDay), e.days() + 1, 1, SaveEditor::kMaxDays + 1, 1, [this](s64 v) { editor_->set_days(int(v) - 1); },
+               T(K::EditorCareerDayHint),
+               [](s64 v) { return ui_text::fmt(K::EditorCareerDayValue, {{"day", with_commas(v)}, {"date", date_text(int(v) - 1)}}); });
         const int done = e.completion();
-        info("Complete", std::to_string(done / 10) + "." + std::to_string(done % 10) + " %");
+        info(T(K::EditorCareerComplete), std::to_string(done / 10) + "." + std::to_string(done % 10) + " %");
         info("A-spec points", with_commas(e.aspec_points()) + " pts");
         heading("B-spec driver");
         const SaveEditor::BSpec b = e.bspec();

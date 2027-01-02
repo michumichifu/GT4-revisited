@@ -34,6 +34,7 @@
 #include "gt4r/app/car_picker.h"
 #include "gt4r/app/course_picker.h"
 #include "gt4r/app/page.h"
+#include "gt4r/base/ui_text.h"
 #include "gt4r/app/race_common.h"
 #include "gt4r/app/text_field.h"
 
@@ -266,12 +267,13 @@ public:
     void cancel_contact() override { picker_.cancel_contact(); }
 
     void render(App& app, Ui& ui) override {
+        using K = ui_text::Key;
         Page& p = pages_.back();
         if (p.kind == Page::Courses) return picker_.render(ui);
         Preview preview;
         build(p, preview);
         if (name_field_.keyboard_open()) {
-            page_header(app, ui, "QUICK RACE", "Save the custom race");
+            page_header(app, ui, ui_text::text(K::QuickRaceTitleUpper), ui_text::text(K::QuickRaceSaveCustom));
             return name_field_.draw(ui);
         }
         const bool ready = p.kind == Page::Custom || p.kind == Page::Setup;
@@ -279,10 +281,10 @@ public:
         gt3r::UiRect back, start_button;
         if (ready) start_button = {safe.right() - 112, safe.y, 108, ui.header_height()};
         const bool pad = ui.menu_device() == gt3r::MenuDevice::Controller;
-        gt3r::menu_header(ui, "Quick race", title(p), pad ? nullptr : &back, "Back", start_button.x);
+        gt3r::menu_header(ui, ui_text::text(K::QuickRaceTitle), title(p), pad ? nullptr : &back, ui_text::text(K::NavBackShort), start_button.x);
         app.set_back_button(back);
         auto area = gt3r::menu_body(ui);
-        if (name_field_.active()) area = gt3r::menu_message(ui, area, "Race name   " + name_field_.text + "_");
+        if (name_field_.active()) area = gt3r::menu_message(ui, area, ui_text::fmt(K::QuickRaceNamePrompt, {{"name", name_field_.text}}));
         else if (!error_.empty()) area = gt3r::menu_message(ui, area, error_, true);
         const auto& palette = ui.palette();
         const float w = std::clamp(area.w * .36f, 170.0f, 330.0f);
@@ -307,11 +309,11 @@ public:
             // Follow controller navigation without undoing a manual scroll on the next frame.
             if (focus != grid_focus_) grid_.focus(focus), grid_focus_ = focus;
             const bool extended = int(custom_.opponents.size()) > gt3r::data::ModEventDef::kDefaultOpponents;
-            const std::string title = extended ? "Requested grid" : "Starting grid";
+            const std::string title = ui_text::str(extended ? K::QuickRaceRequestedGrid : K::QuickRaceStartingGrid);
             ui.label({x + 14, area.y, room, 26}, title + "   " + std::to_string(count) + " / " + std::to_string(kMaxRaceCars),
                      17, palette.bright, 0, gt3r::FontFace::Title);
             y = area.y + 26;
-            if (extended) line("Some tracks fit fewer cars.");
+            if (extended) line(ui_text::str(K::QuickRaceFewerCars));
             // Keep whole rows visible at either end of the grid.
             const float height = area.bottom() - y;
             const int visible = std::max(1, int(height / (ui.touch() ? 44.0f : 32.0f)));
@@ -320,17 +322,18 @@ public:
                     const int k = grid_slot(i);
                     const PickedCar& c = k < 0 ? custom_.car : custom_.opponents[size_t(k)];
                     gt3r::menu_row(ui, r, std::to_string(i + 1) + "   " + cars_->name(c.label),
-                                   k < 0 ? "You" : ">", i == focus && focus != mine, false, true, pressed);
+                                   k < 0 ? ui_text::text(K::QuickRaceYou) : ">", i == focus && focus != mine, false, true, pressed);
                 }, false, height / float(visible));
         } else if (preview.setup) {
             const CustomRace& setup = *preview.setup;
             line(course_name(setup.course), true);
             line(cars_->name(setup.car.label));
-            line(std::to_string(setup.laps) + (setup.laps == 1 ? " lap" : " laps"));
+            line(ui_text::plural(size_t(setup.laps), K::CommonCountLapOne, K::CommonCountLapMany));
             if (setup.chosen) {
                 const int count = int(setup.opponents.size()) + 1;
-                line(count == 1 ? "Solo" : "Grid position   " + std::to_string(setup.grid_slots().front() + 1) + " of " + std::to_string(count));
-            } else line("Arcade opponents");
+                line(count == 1 ? ui_text::str(K::QuickRaceSolo)
+                                : ui_text::fmt(K::QuickRaceGridPosition, {{"pos", std::to_string(setup.grid_slots().front() + 1)}, {"total", std::to_string(count)}}));
+            } else line(ui_text::str(K::QuickRaceArcadeOpponents));
         } else if (preview.category) {
             if (showing_ != preview.category) {
                 showing_ = preview.category;
@@ -346,12 +349,12 @@ public:
         } else if (const QuickEvent* e = preview.event ? preview.event : shown_event(p)) {
             line(e->course_name, true);
             if (e->name != e->course_name) line(e->name);
-            if (e->kind == Kind::Event && e->laps > 0) line(std::to_string(e->laps) + (e->laps == 1 ? " lap" : " laps"));
-            if (e->kind == Kind::Event && e->grid > 1) line(alone_ ? "Solo" : std::to_string(e->grid - 1) + " opponents");
+            if (e->kind == Kind::Event && e->laps > 0) line(ui_text::plural(size_t(e->laps), K::CommonCountLapOne, K::CommonCountLapMany));
+            if (e->kind == Kind::Event && e->grid > 1) line(alone_ ? ui_text::str(K::QuickRaceSolo) : ui_text::plural(size_t(e->grid - 1), K::CommonCountOpponentOne, K::CommonCountOpponentMany));
             if (ready || preview.event) line(cars_->name(car_.label));
         }
         p.rows.render(ui, area, true, ready ? int(p.rows.rows.size()) - 1 : -1, start_button, "{Start}");
-        ui.footer(p.rows.hint() + (ready && !pad ? "   {Start} Start" : "") + "   {Triangle} Back");
+        ui.footer(p.rows.hint() + (ready && !pad ? ui_text::str(K::FooterStart) : "") + ui_text::str(K::FooterBack));
         p.rows.overlay(ui);
         if (question_.open()) question_.render(ui);
     }

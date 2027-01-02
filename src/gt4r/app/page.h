@@ -23,7 +23,7 @@ class App;
 // The header of an app page with a "< Back" button at its left, then the title (as GT3 Revisited's pages have it): a click or a
 // tap on the button is the page's Triangle (App::set_back_button). `back`: "< Back", or "< Back to game" when Triangle goes back
 // to the game's page the page was opened from.
-void page_header(App& app, gt3r::Ui& ui, std::string_view title, std::string_view hint, std::string_view back = "< Back");
+void page_header(App& app, gt3r::Ui& ui, std::string_view title, std::string_view hint, std::string_view back = {});
 
 // The place of a list's first shown row: kept while it can be, moved only so far that the selected row shows.
 struct ListScroll {
@@ -79,6 +79,7 @@ struct PageRow {
     std::string press_hint, other_hint; // what they do, for the footer ("{Cross}: " and "{Square}: " come before)
     gt3r::Color swatch{0, 0, 0, 0};
     bool options_on_tap = false; // editors retain Cross to cycle and allow tapping anywhere to choose
+    bool is_switch = false;      // explicit toggle switch style independent of option text/language
     std::optional<std::string> keys; // binding rows split controller (value) and keyboard (keys)
     bool selectable() const { return kind != Kind::Info && kind != Kind::Heading && enabled; }
 };

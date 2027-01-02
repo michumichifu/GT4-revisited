@@ -5,6 +5,7 @@
 #include "gt4r/app/app.h"
 #include "gt4r/app/page.h"
 #include "gt4r/app/screen_saves.h"
+#include "gt4r/base/ui_text.h"
 
 #include "base/file.h"
 #include "base/log.h"
@@ -76,26 +77,27 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
+        using K = ui_text::Key;
         build(app);
         const bool detail = chosen_ >= 0 && chosen_ < int(games_.size());
-        std::string heading = "Saved games";
+        std::string heading = ui_text::str(K::SavesTitle);
         std::string hint = prologue_ ? "Gran Turismo 4 Prologue" : "Gran Turismo 4";
         if (picking_) {
-            heading = campaign_ < 0 ? "Choose a campaign" : choices_[size_t(campaign_)].name;
-            hint = "New game";
+            heading = campaign_ < 0 ? ui_text::str(K::SavesChooseCampaign) : choices_[size_t(campaign_)].name;
+            hint = ui_text::str(K::SavesNewGame);
         } else if (detail) {
             const auto& g = games_[size_t(chosen_)];
-            heading = g.name.empty() ? "Unnamed save" : g.name;
+            heading = g.name.empty() ? ui_text::str(K::SavesUnnamed) : g.name;
             hint = (g.campaign_id.empty() ? "" : g.campaign_name + "   ") + date_text(g.when);
         }
-        page_header(app, ui, heading, hint, !detail && !picking_ && hooks_.start ? "Back to game" : "Back");
+        page_header(app, ui, heading, hint, ui_text::text(!detail && !picking_ && hooks_.start ? K::NavBackToGameShort : K::NavBackShort));
         auto area = gt3r::menu_body(ui);
-        if (window_.waiting()) area = gt3r::menu_message(ui, area, "Choose a file in the system picker.");
+        if (window_.waiting()) area = gt3r::menu_message(ui, area, ui_text::str(K::SavesPickerMessage));
         else if (!note_.empty()) area = gt3r::menu_message(ui, area, note_, bad_);
         else if (games_.empty() && !detail && !picking_)
-            area = gt3r::menu_message(ui, area, prologue_ ? "Start a School lesson to create your first save." : "Start GT Mode to create your first save.");
+            area = gt3r::menu_message(ui, area, ui_text::str(prologue_ ? K::SavesEmptyPrologue : K::SavesEmptyGt4));
         rows_.render(ui, area);
-        ui.footer(rows_.hint() + (detail ? "   {Triangle} Back to list" : "   {Triangle} Back"));
+        ui.footer(rows_.hint() + std::string(ui_text::text(detail ? K::FooterBackToList : K::FooterBack)));
         if (question_.open()) question_.render(ui);
     }
 
@@ -118,7 +120,7 @@ private:
             if (choices_[i].root == root) return preview(app, i);
         campaign_ = -1, rows_.selected = 0;
         preview_.reset();
-        say("Campaign removed. Choose another campaign.", true);
+        say(ui_text::str(ui_text::Key::SavesCampaignRemoved), true);
     }
     void list(App& app) {
         games_.clear();
@@ -143,7 +145,7 @@ private:
             if (!error.empty()) return say(error, true);
             closing_ = true;
         } else {
-            if (!card.empty() && !libraries_->select(id, card)) return say("Could not update the selected save. Check your save folder.", true);
+            if (!card.empty() && !libraries_->select(id, card)) return say(ui_text::str(ui_text::Key::SavesUpdateSelectedFailed), true);
             chosen_ = campaign_ = -1, picking_ = false, rows_.selected = 0, stale_ = true;
             app.push(make_career_screen(app, std::move(*launch)));
         }
@@ -151,16 +153,18 @@ private:
 
     // The page's rows as they are now; what one does is done after the rows' own turn (go_).
     void build(App& app) {
+        using K = ui_text::Key;
+        const auto T = [](K k) { return ui_text::str(k); };
         App* ap = &app;
         rows_.rows.clear();
         const auto row = [this](std::string label, std::string value, std::string hint, std::function<void()> what) {
             rows_.action(std::move(label), std::move(value), std::move(hint), [this, what = std::move(what)] { go_ = what; });
         };
         if (picking_ && campaign_ < 0) {
-            row("Original GT Mode", libraries_->disc().key, "start", [this, ap] { start(*ap, ""); });
+            row(T(K::SavesOriginalGtMode), libraries_->disc().key, T(K::ActionStart), [this, ap] { start(*ap, ""); });
             for (size_t i = 0; i < choices_.size(); ++i) {
                 const auto& m = choices_[i];
-                row(m.name, m.problem.empty() ? m.author + "   " + m.version : "Unavailable", "details", [this, ap, i] {
+                row(m.name, m.problem.empty() ? m.author + "   " + m.version : T(K::CommonUnavailable), T(K::ActionDetails), [this, ap, i] {
                     preview(*ap, i);
                 });
             }
@@ -168,46 +172,46 @@ private:
         }
         if (picking_) {
             const auto& m = choices_[size_t(campaign_)];
-            row("Start new game", unavailable_.empty() ? "New slot" : "Unavailable", "start", [this, ap, m] {
+            row(T(K::SavesStartNewGame), T(unavailable_.empty() ? K::SavesNewSlot : K::CommonUnavailable), T(K::ActionStart), [this, ap, m] {
                 if (!unavailable_.empty()) return say(unavailable_, true);
                 start(*ap, m.id);
             });
             if (preview_) {
-                rows_.info("RetroAchievements", "Off for custom campaigns");
-                rows_.info("Events", std::to_string(preview_->events.size()));
-                if (preview_->rules.credits) rows_.info("Starting credits", grouped(*preview_->rules.credits));
+                rows_.info(T(K::HubRetroAchievements), T(K::SavesOffForCampaigns));
+                rows_.info(T(K::ModsHeadingEvents), std::to_string(preview_->events.size()));
+                if (preview_->rules.credits) rows_.info(T(K::SavesStartingCredits), grouped(*preview_->rules.credits));
             }
-            if (!m.description.empty()) rows_.info("About", m.description);
-            if (!m.author.empty()) rows_.info("Author", m.author);
-            rows_.info("Version", m.version);
-            rows_.info("Disc", campaign::join(m.discs, " or "));
-            for (const auto& pack : m.mods) rows_.info("Requires mod", pack);
-            for (const auto& parent : m.parents) rows_.info("Requires campaign", parent);
-            for (const auto& paint : m.liveries) rows_.info("Requires livery", paint);
+            if (!m.description.empty()) rows_.info(T(K::DiscHeadingAbout), m.description);
+            if (!m.author.empty()) rows_.info(T(K::ModsAuthor), m.author);
+            rows_.info(T(K::DiscVersion), m.version);
+            rows_.info(T(K::ModsDisc), campaign::join(m.discs, " / "));
+            for (const auto& pack : m.mods) rows_.info(T(K::SavesRequiresMod), pack);
+            for (const auto& parent : m.parents) rows_.info(T(K::SavesRequiresCampaign), parent);
+            for (const auto& paint : m.liveries) rows_.info(T(K::SavesRequiresLivery), paint);
             if (preview_)
-                for (const auto& warning : preview_->notices) rows_.info("Warning", warning.message);
+                for (const auto& warning : preview_->notices) rows_.info(T(K::CommonWarning), warning.message);
             return;
         }
         if (chosen_ >= 0 && chosen_ < int(games_.size())) {
             const auto g = games_[size_t(chosen_)];
             if (g.readable || !g.campaign_id.empty())
-                row(hooks_.start ? "Load" : "Load save", g.current ? "Active" : "", "play", [this, g, ap] { start(*ap, g.campaign_id, g.card); });
-            if (!g.campaign_id.empty()) rows_.info("RetroAchievements", "Off for custom campaigns");
-            if (g.campaign_id.empty()) row("Export PS2 card image", "", "choose file", [this, g, ap] {
+                row(T(hooks_.start ? K::SavesLoad : K::SavesLoadSave), g.current ? T(K::CommonActive) : "", T(K::ActionPlay), [this, g, ap] { start(*ap, g.campaign_id, g.card); });
+            if (!g.campaign_id.empty()) rows_.info(T(K::HubRetroAchievements), T(K::SavesOffForCampaigns));
+            if (g.campaign_id.empty()) row(T(K::SavesExportPs2Card), "", T(K::ActionChooseFile), [this, g, ap] {
                 from_ = g.card;
                 ask(*ap, true, (g.name.empty() ? std::string("GT4") : g.name) + ".ps2");
             });
             // (Not while a game runs: it saves by itself.)
-            if (g.readable && !hooks_.start) row("Edit", "", "open editor", [this, g, ap] { ap->push(make_save_editor(*ap, g.card)), stale_ = true; });
-            row("Delete", "", "delete", [this, g] {
-                if (g.current && hooks_.start) return say("Load another save before deleting the current one.", true);
-                const auto name = g.name.empty() ? "Unnamed save" : g.name;
-                question_.ask("Delete saved game?", {name + "   " + date_text(g.when), "This cannot be undone."},
-                              "Delete", "Cancel", [this, g] {
+            if (g.readable && !hooks_.start) row(T(K::ActionEdit), "", T(K::ActionOpenEditor), [this, g, ap] { ap->push(make_save_editor(*ap, g.card)), stale_ = true; });
+            row(T(K::ActionDelete), "", T(K::ActionDelete), [this, g] {
+                if (g.current && hooks_.start) return say(ui_text::str(K::SavesLoadAnotherBeforeDelete), true);
+                const std::string name = g.name.empty() ? ui_text::str(K::SavesUnnamed) : g.name;
+                question_.ask(ui_text::str(K::SavesDeleteTitle), {name + "   " + date_text(g.when), ui_text::str(K::SavesDeleteCannotUndo)},
+                              ui_text::str(K::ActionDelete), ui_text::str(K::ActionCancel), [this, g] {
                     auto lib = libraries_->library(g.campaign_id);
-                    if (!lib.remove(g.card)) return say("Could not delete save " + g.card, true);
+                    if (!lib.remove(g.card)) return say(ui_text::fmt(K::SavesCouldNotDelete, {{"card", g.card}}), true);
                     if (g.current && !g.campaign_id.empty() && lib.cards().empty()) libraries_->remember("");
-                    say("Save deleted.");
+                    say(ui_text::str(K::SavesDeletedMsg));
                     chosen_ = -1;
                     rows_.selected = 0;
                     stale_ = true;
@@ -216,22 +220,25 @@ private:
             return;
         }
         if (hooks_.save_now)
-            row("Save now", "", "save", [this] {
+            row(T(K::SavesSaveNow), "", T(K::ActionSave), [this] {
                 const std::string why = hooks_.save_now();
-                if (why.empty()) say("Game saved."), stale_ = true;
+                if (why.empty()) say(ui_text::str(K::SavesGameSavedMsg)), stale_ = true;
                 else say(why, true);
             });
-        row("New game", "New slot", "start", [this, ap] {
+        row(T(K::SavesNewGame), T(K::SavesNewSlot), T(K::ActionStart), [this, ap] {
             if (choices_.empty()) start(*ap, "");
             else picking_ = true, rows_.selected = 0;
         });
-        row("Import PS2 card image", "", "choose file", [this, ap] { ask(*ap, false, {}); });
+        row(T(K::SavesImportPs2Card), "", T(K::ActionChooseFile), [this, ap] { ask(*ap, false, {}); });
         for (size_t i = 0; i < games_.size(); ++i) {
             const auto& g = games_[i];
-            std::string label = g.readable ? (g.name.empty() ? std::string("(no name)") : g.name) : std::string("(cannot be read)");
-            if (g.readable && !prologue_) label += "   Cr. " + grouped(g.money) + "   day " + std::to_string(g.day) + "   " + std::to_string(g.cars) + (g.cars == 1 ? " car" : " cars");
+            std::string label = g.readable ? (g.name.empty() ? T(K::SavesNoName) : g.name) : T(K::SavesCannotBeRead);
+            if (g.readable && !prologue_) {
+                const std::string cars = ui_text::plural(size_t(g.cars), K::CommonCountCarOne, K::CommonCountCarMany);
+                label = ui_text::fmt(K::SavesRowSummary, {{"name", label}, {"credits", grouped(g.money)}, {"day", std::to_string(g.day)}, {"cars", cars}});
+            }
             if (!g.campaign_id.empty()) label = g.campaign_name + "   /   " + label;
-            row(label, (g.current ? "Active   " : "") + date_text(g.when), "open", [this, i] { chosen_ = int(i), rows_.selected = 0; });
+            row(label, (g.current ? T(K::CommonActive) + "   " : "") + date_text(g.when), T(K::ActionOpen), [this, i] { chosen_ = int(i), rows_.selected = 0; });
         }
     }
 
@@ -243,22 +250,23 @@ private:
     }
 
     void take_file(App& app, const std::string& path) {
+        using K = ui_text::Key;
         if (writing_) {
             std::string why;
             const Bytes image = save::export_card(from_, std::nullopt, &why, library_->product());
-            if (image.empty()) return say("Export failed. " + why, true);
+            if (image.empty()) return say(ui_text::fmt(K::SavesExportFailed, {{"reason", why}}), true);
             // (Through the engine's host files: a path, or what Android's picker gives, a content:// address.)
-            if (gt3r::write_host_file(path, image)) say("Exported as " + path);
-            else say("Could not write to " + path, true);
+            if (gt3r::write_host_file(path, image)) say(ui_text::fmt(K::SavesExportedAs, {{"path", path}}));
+            else say(ui_text::fmt(K::SavesCouldNotWrite, {{"path", path}}), true);
             return;
         }
         const Bytes image = gt3r::read_host_file(path).value_or(Bytes{});
         const std::string card = library_->new_card();
         const save::CardImageResult r = save::import_card(image, card, library_->product());
-        if (r.ok) say("Save imported.");
+        if (r.ok) say(ui_text::str(K::SavesImportedMsg));
         else if (std::find(r.folders.begin(), r.folders.end(), "BASCUS-97102GAMEDATA") != r.folders.end() && !prologue_)
-            say("This is a GT3 save. To transfer licenses and credits, press Start on the GT Mode Game Status screen.", true);
-        else say("Import failed. " + (r.message.empty() ? std::string("Choose a PS2 memory card image.") : r.message), true);
+            say(ui_text::str(K::SavesGt3Hint), true);
+        else say(ui_text::fmt(K::SavesImportFailed, {{"reason", r.message.empty() ? ui_text::str(K::SavesChoosePs2Card) : r.message}}), true);
         list(app);
     }
 

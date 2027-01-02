@@ -312,6 +312,9 @@ shows which renderer the app chose.
   for the next visit. *Best* replaces the saved ghost only when you improve your time. Both leave the current
   visit's best lap available to the Analyzer and *Save Best Lap Replay*. You can also adjust heat haze, vignette,
   motion blur and depth of field. These changes apply at race start and when you resume a paused race.
+- *Language* selects the language of the GT4 Revisited launcher and app menus (*English* or *Español*,
+  stored under `[ui] language` in `config.ini`). In-game PlayStation 2 menus continue to use the
+  disc's own language.
 - *Disc & saves* shows the current disc and its release status. *Known release* means the disc ID, version,
   game program and archive indexes match a release the app recognizes. *Modified release* means the program
   or an index differs for a recognized ID and version. *Unknown release* means the app has no match.
